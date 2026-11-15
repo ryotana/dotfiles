@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Claude Code の Stop hook。
+
+生きたドキュメント (Artifact の作業ノート) の更新を求められているセッションで、
+最後に Artifact を publish した後に状態を変える操作 (apply・クラウドの書き込み・
+リポジトリのファイル編集・commit / push・外部への投稿など) があれば、
+ターンの終了を止めてレポートの更新を促す。
+
+- 対象セッションの判定: ユーザーの発言に「生きたドキュメント」「artifact-template」があるか、
+  ryotana:artifact-template スキルを起動している
+- 二重に止めないよう stop_hook_active のときは何もしない
+- 何かに失敗したら黙って通す (hook のせいで作業が止まらないように)
+"""
+import json
+import re
+import sys
+
+MARKER = re.compile(r"生きたドキュメント|artifact-template")
+
+STATE_CHANGING_BASH = re.compile(
+    r"terraform\s+(apply|import|state\s+(mv|rm|push|replace-provider)|taint|untaint)\b"
+    r"|\baws\s+\S+\s+(create|delete|put|update|modify|register|deregister|start|stop|terminate|run|invoke"
+    r"|attach|detach|associate|disassociate|authorize|revoke|tag|untag|reboot|send|publish|set|enable"
+    r"|disable|reset|restore|import|replace|cancel|rotate)-"
+    r"|\baws\s+s3\s+(cp|mv|rm|sync)\b"
+    r"|\bgit\s+(commit|push|merge|rebase|tag|cherry-pick|revert)\b"
+    r"|\bgh\s+(pr|issue|release)\s+(create|edit|merge|close|comment|ready|review)\b"
+    r"|\bkubectl\s+(apply|delete|patch|scale|rollout|edit|create|replace|annotate|label)\b"
+    r"|\bgcloud\s+.*\b(create|delete|update|deploy|set-iam-policy|add-iam-policy-binding)\b"
+    r"|\b(apply|deploy|start|stop|restart|rollback|delete)[\w-]*\.sh\b"
+)
+
+# 作業メモ・一時ファイル・レポートの元ファイルなど、編集しても状態変更とみなさない場所
+SCRATCH_PATH = re.compile(r"/\.claude/(jobs|projects|tmp|output)/|^/tmp/|/scratchpad/")
+
+STATE_CHANGING_MCP = re.compile(r"^mcp__.*(send|create|update|delete|post|add_|remove|set_|upload|schedule)")
+
+
+def text_of(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return " ".join(c.get("text", "") for c in content if isinstance(c, dict) and c.get("type") == "text")
+    return ""
+
+
+def classify(name, inp):
+    if name == "Bash":
+        cmd = inp.get("command", "")
+        m = STATE_CHANGING_BASH.search(cmd)
+        if m:
+            return "Bash: " + m.group(0)
+    elif name in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
+        path = inp.get("file_path") or inp.get("notebook_path") or ""
+        if path and not SCRATCH_PATH.search(path):
+            return f"{name}: {path}"
+    elif name.startswith("mcp__") and STATE_CHANGING_MCP.search(name):
+        return name
+    return None
+
+
+def main():
+    try:
+        data = json.load(sys.stdin)
+    except Exception:
+        return
+    if data.get("stop_hook_active"):
+        return
+    path = data.get("transcript_path")
+    if not path:
+        return
+
+    required = False
+    published = False
+    changes = []
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    e = json.loads(line)
+                except Exception:
+                    continue
+                if e.get("isSidechain"):
+                    continue
+                msg = e.get("message") or {}
+                content = msg.get("content")
+                if e.get("type") == "user":
+                    if MARKER.search(text_of(content)):
+                        required = True
+                    continue
+                if e.get("type") != "assistant" or not isinstance(content, list):
+                    continue
+                for c in content:
+                    if not isinstance(c, dict) or c.get("type") != "tool_use":
+                        continue
+                    name = c.get("name", "")
+                    inp = c.get("input") or {}
+                    if name == "Skill" and "artifact-template" in str(inp.get("skill", "")):
+                        required = True
+                        continue
+                    if name == "Artifact" and (inp.get("action") or "publish") == "publish" and not inp.get("asset"):
+                        published = True
+                        changes = []
+                        continue
+                    d = classify(name, inp)
+                    if d:
+                        changes.append(d)
+    except Exception:
+        return
+
+    if not required or not changes:
+        return
+
+    shown = changes[-8:]
+    lines = "\n".join(f"- {d}" for d in shown)
+    more = f"\n（ほか {len(changes) - len(shown)} 件）" if len(changes) > len(shown) else ""
+    head = (
+        "生きたドキュメント（Artifact の作業ノート）を最後に publish した後に、状態を変える操作が "
+        f"{len(changes)} 件あります。"
+        if published
+        else f"生きたドキュメント（Artifact の作業ノート）の作成を求められていますが、まだ publish していません。状態を変える操作が {len(changes)} 件あります。"
+    )
+    reason = (
+        f"{head}\n{lines}{more}\n\n"
+        "終了する前に、レポートの該当する節（進捗・実施記録・決定事項・判断待ち・残り・データ・更新履歴、"
+        "ヘッダーの最終更新時刻と状態）を更新して publish してください。時刻は推測で書かず、実行結果の時刻を使ってください。"
+        "更新が不要と判断した場合は、その理由を一言述べてから終了してください。"
+    )
+    print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

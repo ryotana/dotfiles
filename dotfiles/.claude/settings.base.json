@@ -128,6 +128,17 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/bin/claude-report-update-check",
+            "timeout": 30
+          }
+        ]
+      }
     ]
   },
   "statusLine": {
