@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Claude Code の Stop hook。
+
+最後の回答が日本語で書かれていなければ、ターンの終了を止めて日本語での書き直しを求める。
+
+- コードブロック・インラインコード・URL を除いた本文で、ひらがな・カタカナがほぼ無く、
+  英字が一定量以上あれば英語の回答とみなす (短い返答は判定しない)
+- 二重に止めないよう stop_hook_active のときは何もしない
+- 何かに失敗したら黙って通す (hook のせいで作業が止まらないように)
+"""
+import json
+import re
+import sys
+
+KANA = re.compile(r"[぀-ヿ]")
+ASCII_ALPHA = re.compile(r"[A-Za-z]")
+STRIP = re.compile(r"```.*?```|~~~.*?~~~|`[^`\n]*`|https?://\S+", re.DOTALL)
+
+MIN_ASCII_ALPHA = 40
+MAX_KANA = 5
+
+
+def last_text_from_transcript(path):
+    last = ""
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            try:
+                e = json.loads(line)
+            except Exception:
+                continue
+            if e.get("isSidechain") or e.get("type") != "assistant":
+                continue
+            content = (e.get("message") or {}).get("content")
+            if not isinstance(content, list):
+                continue
+            texts = [c.get("text", "") for c in content if isinstance(c, dict) and c.get("type") == "text"]
+            if any(t.strip() for t in texts):
+                last = "\n".join(texts)
+    return last
+
+
+def main():
+    try:
+        data = json.load(sys.stdin)
+    except Exception:
+        return
+    if data.get("stop_hook_active"):
+        return
+
+    text = data.get("last_assistant_message")
+    if not isinstance(text, str) or not text.strip():
+        path = data.get("transcript_path")
+        if not path:
+            return
+        try:
+            text = last_text_from_transcript(path)
+        except Exception:
+            return
+
+    body = STRIP.sub(" ", text)
+    if len(ASCII_ALPHA.findall(body)) < MIN_ASCII_ALPHA or len(KANA.findall(body)) > MAX_KANA:
+        return
+
+    reason = (
+        "直前の回答が日本語で書かれていません。ユーザーとのやり取りは日本語で行うルールです。"
+        "同じ内容を日本語で書き直して回答してください (コード・コマンド・識別子・技術用語は原文のままでよい)。"
+    )
+    print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

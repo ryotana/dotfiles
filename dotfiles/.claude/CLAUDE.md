@@ -1,7 +1,5 @@
 # CLAUDE.md (User-level)
 
-You must think in English, but interact with the user in Japanese.
-
 ## ルールの優先順位
 - `~/.claude/rules/` 配下に symlink で配置されたルールは**組織ルール**として扱う
 - 組織ルールと個人ルール（本ファイル・`~/.claude/rules/` 直下の実ファイル）が衝突する場合、**組織ルールを優先する**

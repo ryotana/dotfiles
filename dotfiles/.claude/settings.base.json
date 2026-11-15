@@ -129,12 +129,27 @@
         ]
       }
     ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo '{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"必ず日本語で回答すること（報告・進捗・質問・最終回答のすべて。英語で書かない）。\"}}'"
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [
           {
             "type": "command",
             "command": "~/bin/claude-report-update-check",
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "~/bin/claude-japanese-check",
             "timeout": 30
           }
         ]
