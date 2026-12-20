@@ -1,11 +1,18 @@
 #!/bin/sh
 
+# Package
 brew cleanup
 
+# Docker
 docker system prune --force
 docker rmi $(docker images -q) --force
 
+# Cache
 rm -rf ~/.cache/* ~/tmp/*
 rm -rf /var/tmp/terraform/*
+fd -H -I -t d '^\.terraform$' ~/repos/ghq -x rm -rf {}
+uv cache clean
+npm cache clean
 
+# Log
 sudo journalctl --vacuum-time=30days
