@@ -1,9 +1,10 @@
 # Claude Rule (Terraform)
 
 ## 規約
-- `terraform apply` / `terraform destroy` / `terraform state *` は原則実行せず、実行が必要な際には必ず許可を求める
+- `terraform apply` / `terraform destroy` と、state を書き換えるコマンド（`terraform state mv` / `rm` / `push` など）は、ユーザーの許可を得てから実行する
+    - `terraform state list` / `show` は読み取りだけなので、そのまま実行してよい
 - リソース変更後は `terraform validate` をチェックした上で `terraform fmt` を適用する
-- Reconciliation Loop: 一通りコード編集が完了したら `terraform plan` を実行して確認を行う
+- 一通りコード編集が完了したら `terraform plan` を実行して確認を行う
 
 ## コーディングルール
 - プロバイダバージョンは既存の制約に従う
@@ -14,7 +15,6 @@
 
 ## ステート管理
 - ステートファイルを手動で操作しない
-    - `terraform state` コマンドの実行前に必ず確認を求める
 - リモートバックエンドを基本とする
     - S3 / Google Storage を使用する
 

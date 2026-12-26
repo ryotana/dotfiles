@@ -1,10 +1,9 @@
 # Claude Rule (Guardrail)
 
-IMPORTANT: The rules in this file MUST be strictly followed.
-重要: このファイルのルールは最優先で遵守すること。
+取り返しがつかない操作と、通信経路を開く操作を、ユーザーの確認なしに実行しないためのルール。ほかのルールと食い違うときは、このファイルを優先する。
 
 ## 破壊的操作の制限
-以下のコマンド・操作は絶対に自動実行せず、必ず確認を求める:
+次の操作は自動では実行しない。対象とコマンドを示し、ユーザーの確認を取ってから実行する:
 - データベースの DROP / TRUNCATE / ALTER
 - Security Groupのingressルール変更
 
