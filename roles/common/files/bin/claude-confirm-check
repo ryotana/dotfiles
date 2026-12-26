@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Claude Code の PreToolUse hook (Bash)。
 
+terraform destroy は実行させない。
 permissions の書式では区別できない次の操作だけ、実行前に必ず人の確認を求める。
 それ以外は何も出力せず、通常の許可判定 (allow / ask / auto mode の自動判定) に任せる。
 
@@ -32,7 +33,7 @@ ASSIGN = re.compile(r"^([A-Za-z_]\w*)=(.*)$", re.DOTALL)
 VAR = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1")
 SUSPICIOUS = re.compile(
-    r"\b(?:terraform|tofu)\b[^\n;|&]*\sapply\b"
+    r"\b(?:terraform|tofu)\b[^\n;|&]*\s(?:apply|destroy)\b"
     r"|\bgit\b[^\n;|&]*\spush\b[^\n;|&]*\s(?:-\w*[fd]\w*\b|--force|--delete|--mirror|--prune|[+:]\S)"
 )
 
@@ -127,6 +128,7 @@ class Checker:
         self.cwd = cwd
         self.vars = {}
         self.reasons = []
+        self.denied = None
 
     def ask(self, reason):
         if reason not in self.reasons:
@@ -231,6 +233,9 @@ class Checker:
             if rest[0].startswith("-chdir="):
                 where = self.resolve(cwd, rest[0][len("-chdir=") :])
             rest = rest[1:]
+        if rest and rest[0] == "destroy":
+            self.denied = "terraform destroy は禁止しています"
+            return
         if not rest or rest[0] != "apply":
             return
 
@@ -284,12 +289,12 @@ def main():
     except Exception:
         if SUSPICIOUS.search(command):
             checker.ask(UNPARSABLE)
-    if checker.reasons:
+    if checker.denied or checker.reasons:
         print(json.dumps({
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
-                "permissionDecision": "ask",
-                "permissionDecisionReason": "。".join(checker.reasons),
+                "permissionDecision": "deny" if checker.denied else "ask",
+                "permissionDecisionReason": checker.denied or "。".join(checker.reasons),
             }
         }, ensure_ascii=False))
 
